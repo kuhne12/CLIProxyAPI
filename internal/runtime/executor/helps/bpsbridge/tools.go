@@ -167,6 +167,14 @@ func (b *Bridge) collectTools(value any, namespace string) ([]any, error) {
 			catalog = append(catalog, nested...)
 			continue
 		}
+		if isWebSearchTool(kind) {
+			if namespace == "" && supportsNativeWebSearch(item) {
+				b.webSearchDeclared = true
+			} else {
+				b.webSearchRestricted = true
+			}
+			continue
+		}
 		if isUnsupportedHostedTool(kind) {
 			if b.unsupportedTools == nil {
 				b.unsupportedTools = make(map[string]bool)
@@ -213,12 +221,44 @@ func (b *Bridge) collectTools(value any, namespace string) ([]any, error) {
 	return catalog, nil
 }
 
+func isWebSearchTool(kind string) bool {
+	switch kind {
+	case "web_search", "web_search_preview", "web_search_preview_2025_03_11", "web_search_2025_08_26", "web_search_2025_08_26_preview":
+		return true
+	}
+	return false
+}
+
+// BPS serves web pages but cannot enforce client-specific search controls.
+func supportsNativeWebSearch(item object) bool {
+	for key, value := range item {
+		switch key {
+		case "type":
+		case "external_web_access":
+			if value != true {
+				return false
+			}
+		case "search_content_types":
+			kinds, _ := value.([]any)
+			allowsText := false
+			for _, kind := range kinds {
+				allowsText = allowsText || kind == "text"
+			}
+			if !allowsText {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // Hosted capabilities cannot be relayed as client function calls. Ignore known
 // declarations in automatic mode; forced selections are rejected by Prepare.
 func isUnsupportedHostedTool(kind string) bool {
 	switch kind {
-	case "web_search", "web_search_preview", "web_search_preview_2025_03_11", "web_search_2025_08_26", "web_search_2025_08_26_preview",
-		"tool_search", "image_generation", "file_search", "code_interpreter", "computer", "computer_use_preview", "mcp":
+	case "tool_search", "image_generation", "file_search", "code_interpreter", "computer", "computer_use_preview", "mcp":
 		return true
 	default:
 		return false

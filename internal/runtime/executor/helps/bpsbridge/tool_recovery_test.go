@@ -376,3 +376,30 @@ func TestToolCorrectionDeliversCustomExecThroughTransport(t *testing.T) {
 		t.Fatalf("corrected custom transport was not delivered: %s", terminal)
 	}
 }
+
+func TestHostedSearchEventsPassThroughWithClientTools(t *testing.T) {
+	_, bridge, err := Prepare([]byte("{\"model\":\"gpt-6-astra\",\"input\":\"lookup\",\"tools\":[{\"type\":\"web_search\"},{\"type\":\"function\",\"name\":\"echo\"}]}"), "search", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	search := object{"type": "web_search_call", "id": "ws_1", "status": "completed", "action": object{"type": "search", "query": "example"}}
+	msg := object{"type": "message", "id": "msg_1", "role": "assistant", "content": []any{object{"type": "output_text", "text": "Example", "annotations": []any{object{"type": "url_citation", "url": "https://example.org/"}}}}}
+	calls := 0
+	bridge.OnToolHandoff = func([]byte) { calls++ }
+	body := bridge.StreamWithToolRecovery(t.Context(), recoverySSE(t, object{"type": "response.web_search_call.completed", "item_id": "ws_1", "output_index": 0}, object{"type": "response.output_item.done", "output_index": 0, "item": search}, recoveryTerminal("resp_1", []any{search, msg}, 10, 3)), func(ToolCorrection) (io.ReadCloser, error) {
+		t.Fatal("unexpected recovery for hosted search")
+		return nil, nil
+	}, nil, nil)
+	defer func() { _ = body.Close() }()
+	seen := map[string]int{}
+	err = readEvents(body, func(kind string, data []byte) error {
+		seen[kind]++
+		if kind == "response.completed" && (ojson.GetBytes(data, "response.output.0.action.query").String() != "example" || ojson.GetBytes(data, "response.output.1.content.0.annotations.0.url").String() != "https://example.org/") {
+			t.Fatal("lost search action or citation")
+		}
+		return nil
+	})
+	if err != nil || calls != 0 || seen["response.web_search_call.completed"] != 1 || seen["response.output_item.done"] != 1 || seen["response.completed"] != 1 {
+		t.Fatalf("err=%v handoffs=%d events=%v", err, calls, seen)
+	}
+}

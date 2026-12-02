@@ -75,8 +75,8 @@ func TestBPSExecutorHostedToolAliasAndForcedChoice(t *testing.T) {
 	for _, forced := range []bool{false, true} {
 		t.Run(fmt.Sprintf("forced=%t", forced), func(t *testing.T) {
 			e, count := newBPSFixture(t, []string{bpsCompletedFixture}, func(raw []byte) {
-				if !strings.Contains(string(raw), "These declarations were omitted") {
-					t.Error("missing unsupported hosted tool disclosure")
+				if !strings.Contains(string(raw), "Hosted web search is enabled") || strings.Contains(string(raw), "declarations were omitted") {
+					t.Error("native search was not enabled for the dated alias")
 				}
 				if !strings.Contains(string(raw), "client_echo") {
 					t.Error("client tool was removed")

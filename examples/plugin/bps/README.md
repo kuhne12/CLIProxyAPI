@@ -23,10 +23,7 @@ Caller cancellation controls the handshake budget; the standalone CLI's fixed
 handshake and post-connection deadlines are not copied into CPA. A submitted
 generation is never replayed by these handshake retries.
 
-The dated `web_search_2025_08_26_preview` hosted-tool alias is recognized and
-omitted in automatic mode, with an explicit limitation in the BPS protocol
-message. Forced hosted-tool choices remain rejected rather than silently
-claiming to perform a search. Normal GPT model IDs remain unchanged.
+In automatic mode the relay directs compatible Responses web search declarations, including the dated aliases, to the built-in BPS search. Codex clients using a custom provider should set its `model_catalog_url` to the local `/v1/models` endpoint and use `web_search = "live"`. A completed search produces a `response.web_search_call.completed` event. Forced selection and cached-only or domain-restricted search are unsupported.
 
 This patch does not change upstream product context, account entitlements, or
 USD estimate semantics. Per-account start pacing and installation-specific task

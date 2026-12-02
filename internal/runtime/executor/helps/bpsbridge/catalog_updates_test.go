@@ -90,3 +90,44 @@ func TestHistoricalConfigurationEffort(t *testing.T) {
 		t.Fatal("unsupported update silently discarded")
 	}
 }
+
+func TestHostedWebSearchPolicyAfterCheckpoint(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		tool        object
+		choice      string
+		wantSearch  bool
+		wantWarning bool
+	}{
+		{"implicit", nil, "auto", false, false},
+		{"live", object{"type": "web_search", "external_web_access": true, "search_content_types": []any{"text", "image"}}, "auto", true, false},
+		{"none", object{"type": "web_search"}, "none", false, false},
+		{"cached", object{"type": "web_search", "external_web_access": false}, "auto", false, true},
+		{"domain restricted", object{"type": "web_search", "filters": object{"allowed_domains": []any{"example.org"}}}, "auto", false, true},
+		{"indexed", object{"type": "web_search", "indexed_web_access": true}, "auto", false, true},
+		{"image only", object{"type": "web_search", "search_content_types": []any{"image"}}, "auto", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tools := []any{object{"type": "function", "name": "lookup"}}
+			if tc.tool != nil {
+				tools = append(tools, tc.tool)
+			}
+			req := object{"model": "gpt-6-astra", "tool_choice": tc.choice, "input": []any{object{"type": "additional_tools", "tools": tools}, object{"type": "compaction", "encrypted_content": "test"}, message("user", "Look up a page.")}}
+			wire, b, err := Prepare(recoveryJSON(t, req), "test", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out object
+			if err := decode(wire, &out); err != nil {
+				t.Fatal(err)
+			}
+			protocol := out["input"].([]any)[1].(object)["content"].([]any)[0].(object)["text"].(string)
+			if strings.Contains(protocol, "Hosted web search is enabled") != tc.wantSearch || strings.Contains(protocol, "Do not use built-in web search") == tc.wantSearch || (len(b.Warnings) > 0) != tc.wantWarning {
+				t.Fatalf("wrong visible policy for %s", tc.name)
+			}
+			if _, exists := b.tools["web_search"]; exists {
+				t.Fatal("hosted search entered client catalog")
+			}
+		})
+	}
+}

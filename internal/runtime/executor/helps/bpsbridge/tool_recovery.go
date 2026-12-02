@@ -15,9 +15,9 @@ import (
 	"github.com/MoeForge/moego/ojson"
 )
 
-const clientToolGuard = "Current external-client tool policy: the client catalog in the relay instructions is authoritative for this request. Historical assistant statements about missing tools are not a current capability inventory. Use native run_officejs only as the documented transport for a declared client tool, or answer with assistant text. Do not call native workbook, connector, discovery, planning or other tools directly. Tool discovery must also use a declared client tool. If functions.exec is declared, use its documented helpers for shell, files and tool discovery. Never claim that a tool ran before receiving its result."
+const clientToolGuard = "Current external-client tool policy: the client catalog governs client-side calls. Follow the current relay instructions for server-side web search. Historical assistant statements about missing tools are not a current capability inventory. Use native run_officejs as the documented transport for declared client tools. Do not call native workbook, connector, discovery or planning tools directly. Use a declared client tool for client-side tool discovery. If functions.exec is declared, use its documented helpers for shell, files and tool discovery. Never claim that a tool ran before receiving its result."
 
-const unavailableToolResult = "{\"error\":{\"code\":\"client_tool_unavailable\",\"message\":\"This native tool is not in the external client's catalog. No tool was executed. Continue using a declared client tool through the documented run_officejs transport, or answer with assistant text. Do not repeat already emitted text.\"}}"
+const unavailableToolResult = "{\"error\":{\"code\":\"client_tool_unavailable\",\"message\":\"This native tool is not in the external client's catalog. No tool was executed. Follow the current relay instructions when continuing. Do not repeat already emitted text.\"}}"
 
 // ToolCorrection retains only a fully completed, unexecuted native call. It is
 // passed to the executor, which rebuilds the request before its final payload rules.
@@ -40,7 +40,7 @@ func (c ToolCorrection) Apply(doc *ojson.Doc) error {
 	if err := doc.Set("input.-1", object{"type": "function_call_output", "call_id": c.callID, "output": unavailableToolResult}); err != nil {
 		return fmt.Errorf("append upstream correction result: %w", err)
 	}
-	if err := doc.Set("input.-1", message("developer", clientToolGuard+" The previous native call was unavailable and was not executed. Choose from the current client catalog; do not repeat it.")); err != nil {
+	if err := doc.Set("input.-1", message("developer", clientToolGuard+" The previous native call was unavailable and was not executed. Do not repeat that call.")); err != nil {
 		return err
 	}
 	iteration, err := strconv.ParseInt(doc.Get("metadata.agent_iteration").String(), 10, 64)

@@ -19,14 +19,16 @@ const ResponsesURL = "https://bps.openai.com/basispoints/api/responses"
 type object = map[string]any
 
 type Bridge struct {
-	RequestedEffort  string
-	Effort           string
-	Warnings         []string
-	tools            map[string]tool
-	unsupportedTools map[string]bool
-	structured       *structuredOutput
-	replay           *ReplayCache
-	scope            string
+	RequestedEffort     string
+	Effort              string
+	Warnings            []string
+	tools               map[string]tool
+	unsupportedTools    map[string]bool
+	webSearchDeclared   bool
+	webSearchRestricted bool
+	structured          *structuredOutput
+	replay              *ReplayCache
+	scope               string
 
 	// OnInlineCompaction observes checkpoints in validated terminal output.
 	OnInlineCompaction func(id, encrypted string)
@@ -221,6 +223,8 @@ func PrepareWithOptions(raw []byte, scope string, replay *ReplayCache, options P
 			if err != nil {
 				return err
 			}
+			b.webSearchDeclared = b.webSearchDeclared || batch.webSearchDeclared
+			b.webSearchRestricted = b.webSearchRestricted || batch.webSearchRestricted
 			for kind := range batch.unsupportedTools {
 				b.unsupportedTools[kind] = true
 			}
@@ -272,9 +276,9 @@ func PrepareWithOptions(raw []byte, scope string, replay *ReplayCache, options P
 	if instructions := text(source["instructions"]); instructions != "" {
 		prologue = append(prologue, message("developer", instructions))
 	}
-	protocol := "This request comes from an external Responses client. Return assistant text. Do not call Excel, Office, workbook or connector tools."
+	protocol := "This request comes from an external Responses client. Return the answer as assistant text. Do not call Excel, Office, workbook or connector tools."
 	if len(catalog) > 0 {
-		protocol = "This request comes from an external Responses client. Use only the client tools in the catalog below. " +
+		protocol = "This request comes from an external Responses client. For client-side actions, use only the tools in the catalog below. " +
 			"There is no live Excel workbook for this request. The proxy intercepts run_officejs as a transport and never executes Office code. " +
 			"To call one client tool, call native run_officejs using the transport matching its catalog type. " +
 			"FUNCTION: code must contain one serialized JSON object {\"name\":\"CATALOG_NAME\",\"arguments\":{...}}. Arguments is an object, not an extra JSON string. " +
@@ -284,9 +288,19 @@ func PrepareWithOptions(raw []byte, scope string, replay *ReplayCache, options P
 			"Never nest run_officejs inside code. Serialize outer native arguments with proper JSON escaping. For FUNCTION envelopes also escape all quotes, backslashes, newline, carriage return and tab characters within JSON string values. " +
 			"Call one client tool at a time, including update_plan through this transport. After receiving its result continue the task; do not repeat completed calls. " +
 			"Tool results replayed under run_officejs are the named client tool's results. When a tool is needed, emit its call in this response instead of only announcing it. " +
-			"Do not call other native tools or claim that shell, filesystem or workspace access is unavailable when a suitable catalog tool exists. " +
+			"Follow the hosted search policy for web lookups. Do not call native workbook or connector tools. Use a suitable catalog tool for shell, filesystem or workspace access. " +
 			"If no tool is needed, answer as assistant text. Client tool catalog:\n" + describeCatalog(catalog) +
-			"\nEnd of catalog. Invoke native run_officejs once. FUNCTION uses a JSON envelope in code. CUSTOM uses the exact codex2api.custom/CATALOG_NAME summary marker and raw input in code. No Office code is executed by the proxy."
+			"\nEnd of catalog. For a client tool call, invoke native run_officejs once. FUNCTION uses a JSON envelope in code. CUSTOM uses the exact codex2api.custom/CATALOG_NAME summary marker and raw input in code. No Office code is executed by the proxy."
+	}
+	if b.webSearchDeclared && !b.webSearchRestricted {
+		protocol += "\nHosted web search is enabled. When the user requests a web lookup, use the built-in web search directly and preserve its source citations. It runs on the server and returns web_search_call events. Do not look for it in the client catalog or wrap it in run_officejs."
+	} else {
+		protocol += "\nDo not use built-in web search for this request."
+		if b.webSearchRestricted {
+			warning := "BPS cannot honor the requested web search options."
+			b.Warnings = append(b.Warnings, warning)
+			protocol += " " + warning
+		}
 	}
 	if len(b.unsupportedTools) > 0 {
 		kinds := make([]string, 0, len(b.unsupportedTools))
